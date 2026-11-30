@@ -258,12 +258,6 @@ func New(ctx context.Context, cfg *config.Config) (_ *App, err error) {
 		return nil, fmt.Errorf("initialize Agent runtime: %w", err)
 	}
 	app.executionRuntime = executionRuntime
-	workspace := cfg.Workspace
-	if workspace == "" && cfg.ResumeLastWorkspace {
-		if lastWorkspace := registry.CurrentBookPath(); lastWorkspace != "" {
-			workspace = lastWorkspace
-		}
-	}
 
 	app.mu.Lock()
 	if err := app.initializeLifecycleLocked(); err != nil {
@@ -275,42 +269,10 @@ func New(ctx context.Context, cfg *config.Config) (_ *App, err error) {
 	app.ensureServices()
 	finishStage(nil)
 	finishStage = observability.StartStartupStage(ctx, "workspace_restore")
-
-	if workspace == "" {
-		slog.InfoContext(ctx, "[app] No workspace or previously opened book at startup; waiting for frontend selection")
-		cfg.Workspace = ""
-		app.Automation().StartScheduler(ctx)
-		app.startResourceUpdates(ctx)
-		app.startSoftwareUpdates(ctx)
-		return app, nil
-	}
-
-	projectRecord, err := app.projectRegistry.EnsureBook(workspace)
-	if err != nil {
+	if err := app.restoreStartupWorkspace(ctx); err != nil {
 		app.Close()
 		return nil, err
 	}
-	layout, err := app.projectRegistry.EnsureStore(projectRecord)
-	if err != nil {
-		app.Close()
-		return nil, err
-	}
-	runtime, err := buildRuntimeExclusively(ctx, cfg, layout)
-	if err != nil {
-		app.Close()
-		return nil, err
-	}
-	cfg.Workspace = runtime.workspace
-	_, _ = registry.TouchBook(runtime.workspace)
-
-	app.mu.Lock()
-	if err := app.replaceWorkspaceScopeLocked(runtime.workspace); err != nil {
-		app.mu.Unlock()
-		app.Close()
-		return nil, err
-	}
-	app.applyRuntime(runtime)
-	app.mu.Unlock()
 	app.Automation().StartScheduler(ctx)
 	app.startResourceUpdates(ctx)
 	app.startSoftwareUpdates(ctx)

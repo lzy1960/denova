@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -33,6 +35,44 @@ type runtimeState struct {
 	sessionStore     *session.Store
 	session          *session.Session
 	versionService   *book.VersionService
+}
+
+func (a *App) restoreStartupWorkspace(ctx context.Context) error {
+	workspace := a.cfg.Workspace
+	if workspace == "" && a.cfg.ResumeLastWorkspace {
+		workspace = a.projectRegistry.CurrentBookPath()
+	}
+	if workspace == "" {
+		slog.InfoContext(ctx, "[app] No workspace or previously opened book at startup; waiting for frontend selection")
+		return nil
+	}
+	record, err := a.projectRegistry.EnsureBook(workspace)
+	if errors.Is(err, projectdomain.ErrArchived) {
+		// A configured startup path may outlive the user's decision to archive it.
+		a.cfg.Workspace = ""
+		slog.WarnContext(ctx, "skipping archived startup workspace", "workspace", workspace, "reason", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	layout, err := a.projectRegistry.EnsureStore(record)
+	if err != nil {
+		return err
+	}
+	runtime, err := buildRuntimeExclusively(ctx, a.cfg, layout)
+	if err != nil {
+		return err
+	}
+	a.cfg.Workspace = runtime.workspace
+	_, _ = a.projectRegistry.TouchBook(runtime.workspace)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.replaceWorkspaceScopeLocked(runtime.workspace); err != nil {
+		return err
+	}
+	a.applyRuntime(runtime)
+	return nil
 }
 
 // buildRuntimeExclusively initializes a runtime while holding the same
