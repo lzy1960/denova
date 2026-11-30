@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,7 +15,35 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	hertzserver "github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/ut"
+	"github.com/cloudwego/hertz/pkg/network"
 )
+
+type bridgePeer struct{ network.Conn }
+
+func (bridgePeer) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(172, 18, 0, 2), Port: 54321}
+}
+
+func TestTLSProxyPreservesHostAndRemoteIdentity(t *testing.T) {
+	t.Setenv("DENOVA_TRUST_PROXY_HEADERS", "true")
+	gate, _, _ := testRemoteAccess(t)
+	c := app.NewContext(0)
+	c.SetConn(bridgePeer{})
+	c.Request.SetRequestURI("http://denova.test/api/auth/login")
+	c.Request.Header.Set("Origin", "https://denova.test")
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	if !gate.sameOriginRequest(c) || isLocalClientIP(requestClientIP(c)) {
+		t.Fatal("expected HTTPS origin and a remote client behind the bridge")
+	}
+	gate.setCookie(c, "test-session", 60)
+	if !strings.Contains(strings.ToLower(string(c.Response.Header.Peek("Set-Cookie"))), "secure") {
+		t.Fatal("expected secure session cookie")
+	}
+	c.Request.Header.Set("Origin", "https://other.test")
+	if gate.sameOriginRequest(c) {
+		t.Fatal("expected a different host to be rejected")
+	}
+}
 
 func testRemoteAccess(t *testing.T) (*remoteAccessGate, *hertzserver.Hertz, *config.RemoteAccessConfig) {
 	t.Helper()

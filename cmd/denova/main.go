@@ -26,10 +26,11 @@ import (
 
 func main() {
 	var (
-		workspace string
-		dev       bool
-		devMode   bool
-		noOpen    bool
+		workspace             string
+		dev                   bool
+		devMode               bool
+		noOpen                bool
+		configureRemoteAccess bool
 	)
 	if hasVersionArg(os.Args[1:]) {
 		fmt.Println(buildinfo.Version)
@@ -69,7 +70,24 @@ func main() {
 	flag.BoolVar(&dev, "dev", false, "start the Vite frontend development server")
 	flag.BoolVar(&devMode, "dev-mode", false, "enable development diagnostics for scripts/bootstrap.sh")
 	flag.BoolVar(&noOpen, "no-open", false, "do not open a browser after startup")
+	flag.BoolVar(&configureRemoteAccess, "configure-remote-access", false, "configure remote login from DENOVA_REMOTE_ACCESS_USERNAME and DENOVA_REMOTE_ACCESS_PASSWORD")
 	flag.Parse()
+
+	releaseData, err := acquireDataDirectory(cfg.DataDir())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Cannot open Denova data: %v\n", err)
+		os.Exit(1)
+	}
+	defer releaseData()
+	if configureRemoteAccess {
+		password := os.Getenv("DENOVA_REMOTE_ACCESS_PASSWORD")
+		// Agent tools and extension processes must not inherit the login secret.
+		_ = os.Unsetenv("DENOVA_REMOTE_ACCESS_PASSWORD")
+		if err := configureRemoteLogin(cfg, os.Getenv("DENOVA_REMOTE_ACCESS_USERNAME"), password); err != nil {
+			fmt.Fprintf(os.Stderr, "Cannot configure remote login: %v\n", err)
+			os.Exit(1)
+		}
+	}
 
 	cfg.DevMode = dev || devMode
 	agentrun.SetModelInputLoggingEnabled(cfg.DevMode && cfg.LLMInputLogEnabled)
@@ -109,12 +127,6 @@ func main() {
 	}
 
 	cfg.SkillsDir = resolveSkillsDir(cfg.SkillsDir)
-	releaseData, err := acquireDataDirectory(cfg.DataDir())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Cannot open Denova data: %v\n", err)
-		os.Exit(1)
-	}
-	defer releaseData()
 
 	// 初始化应用运行时
 	finishStage = observability.StartStartupStage(ctx, "application")

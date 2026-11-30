@@ -129,6 +129,20 @@ curl -fsSL https://raw.githubusercontent.com/alfredxw/denova/v0.8.0/scripts/inst
 2. 创建或导入一本书，也可以直接打开已有项目目录。
 3. 从「写作」开始创作，或从「游戏」创建一条互动故事线；需要生成图片时再配置图像模型。
 
+### Docker Compose 部署
+
+在仓库根目录复制 `.env.example` 为 `.env`，将 `DENOVA_REMOTE_ACCESS_PASSWORD` 设为自己的强密码。默认用户名为 `admin`，可用 `DENOVA_REMOTE_ACCESS_USERNAME` 修改。使用 Docker Compose 2.24 或更新版本启动：
+
+```bash
+docker compose up -d --build
+```
+
+在宿主机打开 `http://127.0.0.1:8080`。要通过宿主机的 9000 端口访问，在 `.env` 中设置 `DENOVA_PORT=9000`，再运行 `docker compose up -d`。仅需通过反向代理访问时，可设置 `DENOVA_BIND_ADDRESS=127.0.0.1` 限制宿主机端口的监听范围。登录凭据变更在容器重新创建后生效。
+
+在 Coolify 的目标环境选择 Git 仓库和 **Docker Compose**，Base Directory 填 `/`，Compose Location 填 `/compose.yaml`，在运行时环境变量中设置登录密码。将 HTTPS 域名指向服务 `denova` 的容器端口 **8080**。反向代理需保留 Host 并设置 `X-Forwarded-Proto: https`。
+
+受管项目和设置保存在命名卷 `denova-data` 的 `/data` 下。宿主机的 `./workspace` 挂载到容器的 `/workspace`，可用于外部项目。更新时复用原有挂载，`docker compose down -v` 会删除命名卷。
+
 ### 从源码运行
 
 需要 Go 1.26.9+、Node.js 22.13+、pnpm、ripgrep 和 Bash。Windows 请在 Git Bash 或 WSL 中运行以下命令。

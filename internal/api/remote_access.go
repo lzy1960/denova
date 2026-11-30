@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
@@ -27,12 +28,14 @@ type remoteAccessGate struct {
 	cookieName    string
 	port          int
 	listeningLAN  bool
+	proxyHTTPS    bool
 }
 
 func newRemoteAccessGate(readConfig func() config.RemoteAccessConfig, port string) *remoteAccessGate {
 	access := readConfig()
 	number, _ := strconv.Atoi(port)
-	return &remoteAccessGate{config: readConfig, sessions: newBrowserSessions(access.DataDir), cookieName: "denova_session_" + port, port: number, listeningLAN: access.AllowLANAccess}
+	proxyHTTPS, _ := strconv.ParseBool(os.Getenv("DENOVA_TRUST_PROXY_HEADERS"))
+	return &remoteAccessGate{config: readConfig, sessions: newBrowserSessions(access.DataDir), cookieName: "denova_session_" + port, port: number, listeningLAN: access.AllowLANAccess, proxyHTTPS: proxyHTTPS}
 }
 
 func (g *remoteAccessGate) middleware(ctx context.Context, c *app.RequestContext) {
@@ -54,12 +57,8 @@ func (g *remoteAccessGate) middleware(ctx context.Context, c *app.RequestContext
 			return
 		}
 	}
-	if strings.HasPrefix(string(c.Path()), "/api/") && (len(c.GetHeader("Origin")) > 0 || len(c.GetHeader("Referer")) > 0) && !sameOriginRequest(c) {
-		abortWithLocalizedError(c, consts.StatusForbidden, "api.access.originRejected")
-		return
-	}
 	// Cookies also accompany browser-initiated writes and WebSocket upgrades.
-	if needsOriginCheck(c) && !sameOriginRequest(c) {
+	if (strings.HasPrefix(string(c.Path()), "/api/") || needsOriginCheck(c)) && !g.sameOriginRequest(c) {
 		abortWithLocalizedError(c, consts.StatusForbidden, "api.access.originRejected")
 		return
 	}
@@ -97,7 +96,7 @@ func needsOriginCheck(c *app.RequestContext) bool {
 	return (method != "GET" && method != "HEAD" && method != "OPTIONS") || strings.EqualFold(string(c.GetHeader("Upgrade")), "websocket")
 }
 
-func sameOriginRequest(c *app.RequestContext) bool {
+func (g *remoteAccessGate) sameOriginRequest(c *app.RequestContext) bool {
 	origin := string(c.GetHeader("Origin"))
 	if origin == "" {
 		origin = string(c.GetHeader("Referer"))
@@ -119,6 +118,10 @@ func sameOriginRequest(c *app.RequestContext) bool {
 		if forwarded := string(c.GetHeader("X-Forwarded-Proto")); forwarded != "" {
 			scheme = forwarded
 		}
+	} else if g.proxyHTTPS && strings.EqualFold(string(c.GetHeader("X-Forwarded-Proto")), "https") {
+		// TLS terminates at the deployment proxy. It must preserve Host. A
+		// bridge peer never gets to assert a different host or a local identity.
+		scheme = "https"
 	}
 	// HTTP proxy WebSocket upgrades report ws/wss, while the browser Origin
 	// remains the embedding page's http/https origin.
@@ -272,7 +275,7 @@ func (g *remoteAccessGate) pair(ctx context.Context, c *app.RequestContext) {
 
 func (g *remoteAccessGate) setCookie(c *app.RequestContext, token string, maxAge int) {
 	secure := string(c.Request.URI().Scheme()) == "https"
-	if isLocalClientIP(directClientIP(c)) && strings.EqualFold(string(c.GetHeader("X-Forwarded-Proto")), "https") {
+	if (g.proxyHTTPS || isLocalClientIP(directClientIP(c))) && strings.EqualFold(string(c.GetHeader("X-Forwarded-Proto")), "https") {
 		secure = true
 	}
 	c.SetCookie(g.cookieName, token, maxAge, "/", "", protocol.CookieSameSiteLaxMode, secure, true)

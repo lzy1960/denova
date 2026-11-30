@@ -12,6 +12,11 @@ Denova records major user-visible features, important compatibility or data chan
 
 ## [Unreleased]
 
+### Added
+
+- WebUI 支持通过 Docker Compose 和 Coolify 部署，可自定义宿主机端口并持久化项目与设置。
+- Deploy the WebUI with Docker Compose or Coolify, with a configurable host port and persistent projects and settings.
+
 ## [v0.8.0] - 2026-11-18
 
 ### Brief / 简要说明

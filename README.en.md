@@ -129,6 +129,20 @@ For stable use, choose a [Release](https://github.com/alfredxw/denova/releases/l
 2. Create or import a book, or open an existing project directory.
 3. Start creating from Writing, or create an interactive storyline from Game. Configure an image model only when you need image generation.
 
+### Deploy with Docker Compose
+
+Copy `.env.example` to `.env` in the repository root and set `DENOVA_REMOTE_ACCESS_PASSWORD` to a strong password. The username defaults to `admin`. Set `DENOVA_REMOTE_ACCESS_USERNAME` to change it. Start the service with Docker Compose 2.24 or later.
+
+```bash
+docker compose up -d --build
+```
+
+Open `http://127.0.0.1:8080` on the host. To use host port 9000, set `DENOVA_PORT=9000` in `.env` and run `docker compose up -d` again. When routing through a reverse proxy, set `DENOVA_BIND_ADDRESS=127.0.0.1` to restrict the published port to host loopback. Credential changes take effect when the container is recreated.
+
+In the target Coolify environment, select the Git repository and **Docker Compose**. Set Base Directory to `/`, Compose Location to `/compose.yaml`, and the login password in the runtime environment variables. Point the HTTPS domain at service `denova` on container port **8080**. The proxy must preserve Host and set `X-Forwarded-Proto: https`.
+
+Managed projects and settings live under `/data` in the `denova-data` named volume. The host directory `./workspace` is mounted at `/workspace` for external projects. Reuse these mounts when updating. Running `docker compose down -v` deletes the named volume.
+
 ### Run from Source
 
 You need Go 1.26.9+, Node.js 22.13+, pnpm, ripgrep, and Bash. On Windows, run these commands from Git Bash or WSL.
