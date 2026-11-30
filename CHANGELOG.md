@@ -21,6 +21,8 @@ Denova records major user-visible features, important compatibility or data chan
 
 - 启动时指定的项目已归档时，Denova 会正常启动并允许选择其他书籍。
 - Denova starts and lets you select another book when the configured startup project is archived.
+- OpenAI Responses 兼容网关发送 `keepalive` 时，流式生成会继续处理后续内容。
+- Responses streaming continues when compatible gateways send `keepalive` events.
 
 ## [v0.8.0] - 2026-11-18
 
